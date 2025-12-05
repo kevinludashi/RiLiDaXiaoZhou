@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>全年日历</title>
+<style>
+body {
+  font-family: Arial, sans-serif;
+  margin: 0;
+  padding: 20px;
+  background-color: #f5f5f5;
+}
+.controls {
+  background-color: white;
+  padding: 20px;
+  border-radius: 8px;
+  box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+  margin-bottom: 20px;
+}
+.control-group {
+  margin-bottom: 15px;
+}
+label {
+  display: inline-block;
+  width: 120px;
+  margin-right: 10px;
+}
+input, select, button {
+  padding: 8px 12px;
+  margin-right: 10px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+}
+button {
+  background-color: #4CAF50;
+  color: white;
+  border: none;
+  cursor: pointer;
+  transition: background-color 0.3s;
+}
+button:hover {
+  background-color: #45a049;
+}
+button:last-child {
+  background-color: #2196F3;
+}
+button:last-child:hover {
+  background-color: #1976D2;
+}
+#calendar-container {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-around;
+}
+.month {
+  background-color: white;
+  border: 1px solid #ddd;
+  margin: 10px;
+  padding: 15px;
+  border-radius: 8px;
+  box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+  width: calc(33% - 40px);
+  box-sizing: border-box;
+}
+@media (max-width: 1200px) {
+  .month {
+    width: calc(50% - 40px);
+  }
+}
+@media (max-width: 768px) {
+  .month {
+    width: calc(100% - 40px);
+  }
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 10px;
+}
+th, td {
+  border: 1px solid #ddd;
+  text-align: center;
+  padding: 8px;
+  position: relative;
+}
+th {
+  background-color: #f2f2f2;
+  font-weight: bold;
+}
+.rest-day {
+  background-color: #ffebee !important;
+  color: #d32f2f !important;
+  font-weight: bold;
+}
+.double-rest {
+  background-color: #e8f5e9 !important;
+  color: #388e3c !important;
+  font-weight: bold;
+}
+.rest-label {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  font-size: 10px;
+  color: inherit;
+}
+</style>
+</head>
+<body>
+<div class="controls">
+  <div class="control-group">
+    <label for="year">选择年份:</label>
+    <input type="number" id="year" value="2025" min="1900" max="2100">
+    <button onclick="generateYearCalendar()">生成全年日历</button>
+    <button onclick="downloadExcel()">下载Excel</button>
+  </div>
+  
+  <div class="control-group">
+    <label>休息日设置:</label>
+    <select id="restType">
+      <option value="double">双休（周六、日休息）</option>
+      <option value="single">单休（仅周日休息）</option>
+      <option value="alternate" selected>单双休交替</option>
+    </select>
+  </div>
+  
+  <div id="alternateConfig" style="display:block;">
+    <div class="control-group">
+      <label>起始双休日期:</label>
+      <input type="date" id="startDate" value="2025-12-06">
+      <small>设置第一个双休周末的起始日期（如2025-12-06）</small>
+    </div>
+  </div>
+</div>
+
+<div id="calendar-container"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.16.9/xlsx.full.min.js"></script>
+<script>
+// 获取一周的开始（周一）
+function getWeekStart(date) {
+  const d = new Date(date);
+  const day = d.getDay();
+  const diff = d.getDate() - day + (day === 0 ? -6 : 1); // 周日的特殊处理
+  return new Date(d.setDate(diff));
+}
+
+// 判断是否休息日
+function isRestDay(date, dayOfWeek) {
+  const currentRestType = document.getElementById('restType').value;
+  
+  if (currentRestType === 'double') {
+    // 双休：周六(6)、周日(0)
+    return dayOfWeek === 0 || dayOfWeek === 6;
+  } else if (currentRestType === 'single') {
+    // 单休：仅周日(0)
+    return dayOfWeek === 0;
+  } else if (currentRestType === 'alternate') {
+    // 单双休交替：按周交替
+    const startDate = new Date(document.getElementById('startDate').value);
+    
+    // 获取起始周的周一
+    const startWeekStart = getWeekStart(startDate);
+    
+    // 获取目标日期的周一
+    const targetWeekStart = getWeekStart(date);
+    
+    // 计算周数差
+    const timeDiff = targetWeekStart - startWeekStart;
+    const weekDiff = Math.round(timeDiff / (7 * 24 * 60 * 60 * 1000));
+    
+    // 偶数周为双休，奇数周为单休
+    const isDoubleWeek = Math.abs(weekDiff) % 2 === 0;
+    
+    if (isDoubleWeek) {
+      // 双休周：周六和周日都休息
+      return dayOfWeek === 0 || dayOfWeek === 6;
+    } else {
+      // 单休周：仅周日休息
+      return dayOfWeek === 0;
+    }
+  }
+  
+  return false;
+}
+
+// 判断是否双休
+function isDoubleRest(date, dayOfWeek) {
+  const currentRestType = document.getElementById('restType').value;
+  
+  if (currentRestType === 'double') {
+    return dayOfWeek === 0 || dayOfWeek === 6;
+  } else if (currentRestType === 'alternate') {
+    // 单双休交替：按周交替
+    const startDate = new Date(document.getElementById('startDate').value);
+    
+    // 获取起始周的周一
+    const startWeekStart = getWeekStart(startDate);
+    
+    // 获取目标日期的周一
+    const targetWeekStart = getWeekStart(date);
+    
+    // 计算周数差
+    const timeDiff = targetWeekStart - startWeekStart;
+    const weekDiff = Math.round(timeDiff / (7 * 24 * 60 * 60 * 1000));
+    
+    // 偶数周为双休，奇数周为单休
+    const isDoubleWeek = Math.abs(weekDiff) % 2 === 0;
+    
+    // 只有在双休周的周六和周日才是双休
+    return isDoubleWeek && (dayOfWeek === 0 || dayOfWeek === 6);
+  }
+  
+  return false;
+}
+
+function generateYearCalendar() {
+  const year = document.getElementById('year').value;
+  const calendarContainer = document.getElementById('calendar-container');
+  calendarContainer.innerHTML = ''; // 清空之前的日历
+
+  for (let month = 0; month < 12; month++) {
+    const monthName = new Date(year, month).toLocaleString('zh-CN', { month: 'long' });
+    let calendarHTML = `<div class="month"><h2>${year}年${monthName}</h2><table>`;
+    const daysOfWeek = ['一', '二', '三', '四', '五', '六', '日']; // 周一到周日
+
+    // 创建日历头部（星期）
+    calendarHTML += '<tr class="daysOfWeek">';
+    for (let day of daysOfWeek) {
+      calendarHTML += `<th>${day}</th>`;
+    }
+    calendarHTML += '</tr>';
+
+    // 获取当月第一天是星期几 (0=周日, 1=周一, ..., 6=周六)
+    const firstDayOfMonth = new Date(year, month, 1);
+    let dayOfWeek = firstDayOfMonth.getDay();
+    
+    // 转换为周一到周日的索引 (1=周一, ..., 6=周六, 0=周日)
+    // 但我们需要从周一开始显示，所以周一对应列0，周二对应列1，...，周日对应列6
+    // 所以如果dayOfWeek是0(周日)，在周一为第一列的表格中应该是第6列
+    // 如果dayOfWeek是1(周一)，应该是第0列
+    // 转换公式：dayOfWeek === 0 ? 6 : dayOfWeek - 1
+    const startColumn = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
+
+    // 获取当月总天数
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+    let date = 1;
+    for (let i = 0; i < 6; i++) { // 6行，足够放下大多数月份
+      calendarHTML += '<tr>';
+      for (let j = 0; j < 7; j++) {
+        if (i === 0 && j < startColumn) {
+          calendarHTML += '<td></td>';
+        } else if (date > daysInMonth) {
+          calendarHTML += '<td></td>';
+        } else {
+          const currentDate = new Date(year, month, date);
+          // 计算当前单元格对应的星期几 (0=周一, 1=周二, ..., 5=周六, 6=周日)
+          // 但isRestDay函数期望的是getDay()的格式(0=周日, 1=周一, ..., 6=周六)
+          // 所以需要转换：如果j=6(周日列) => dayForRestCheck=0, 如果j<6 => dayForRestCheck=j+1
+          const dayForRestCheck = j === 6 ? 0 : j + 1;
+          
+          const isRest = isRestDay(currentDate, dayForRestCheck);
+          const isDouble = isDoubleRest(currentDate, dayForRestCheck);
+          const cellClass = isDouble ? 'double-rest' : (isRest ? 'rest-day' : '');
+          const restLabel = isDouble ? '双休' : (isRest ? '单休' : '');
+          
+          calendarHTML += `<td class="${cellClass}">${date}`;
+          if (isRest) {
+            calendarHTML += `<span class="rest-label">${restLabel}</span>`;
+          }
+          calendarHTML += `</td>`;
+          date++;
+        }
+      }
+      calendarHTML += '</tr>';
+    }
+
+    calendarHTML += '</table></div>';
+    calendarContainer.innerHTML += calendarHTML;
+  }
+}
+
+function downloadExcel() {
+  const year = document.getElementById('year').value;
+  const wb = XLSX.utils.book_new();
+  
+  for (let month = 0; month < 12; month++) {
+    const monthName = new Date(year, month).toLocaleString('zh-CN', { month: 'long' });
+    const daysOfWeek = ['一', '二', '三', '四', '五', '六', '日']; // 周一到周日
+    
+    // 获取当月第一天是星期几
+    const firstDayOfMonth = new Date(year, month, 1);
+    let dayOfWeek = firstDayOfMonth.getDay();
+    
+    // 转换为周一到周日的索引
+    const startColumn = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
+    
+    // 获取当月总天数
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    
+    // 创建数据数组
+    let data = [];
+    
+    // 添加星期标题行
+    data.push(daysOfWeek);
+    
+    // 添加3行空白行
+    for (let i = 0; i < 3; i++) {
+      data.push(new Array(7).fill(''));
+    }
+    
+    let date = 1;
+    let weekStartRow = 4; // 第一周日期开始的行（0-based，前面有标题行和3行空白）
+    
+    while (date <= daysInMonth) {
+      // 每周的第一行：日期
+      let dateRow = new Array(7).fill('');
+      
+      for (let day = 0; day < 7; day++) {
+        if ((date === 1 && day < startColumn) || date > daysInMonth) {
+          dateRow[day] = '';
+        } else {
+          const currentDate = new Date(year, month, date);
+          // 计算当前单元格对应的星期几
+          const dayForRestCheck = day === 6 ? 0 : day + 1;
+          
+          const isRest = isRestDay(currentDate, dayForRestCheck);
+          const isDouble = isDoubleRest(currentDate, dayForRestCheck);
+          
+          let dateStr = date.toString();
+          if (isDouble) {
+            dateStr += ' (双休)';
+          } else if (isRest) {
+            dateStr += ' (单休)';
+          }
+          
+          dateRow[day] = dateStr;
+          date++;
+        }
+      }
+      
+      // 将日期行插入到正确的位置
+      data[weekStartRow] = dateRow;
+      
+      // 每周的后面3行已经是空白行，不需要再添加
+      weekStartRow += 4; // 跳转到下一周的开始行（每4行一周：1行日期+3行空白）
+      
+      // 确保数组有足够的行数
+      while (data.length <= weekStartRow) {
+        if ((data.length - 4) % 4 === 0) {
+          // 如果是日期行位置，先添加一个空行占位
+          data.push(new Array(7).fill(''));
+        } else {
+          // 如果是空白行，直接添加空白行
+          data.push(new Array(7).fill(''));
+        }
+      }
+    }
+    
+    // 将数据转换为工作表
+    const ws = XLSX.utils.aoa_to_sheet(data);
+    
+    // 设置列宽
+    const colWidths = [];
+    for (let i = 0; i < 7; i++) {
+      colWidths.push({ wch: 12 });
+    }
+    ws['!cols'] = colWidths;
+    
+    XLSX.utils.book_append_sheet(wb, ws, `${monthName}`);
+  }
+  
+  // 生成Excel文件并触发下载
+  XLSX.writeFile(wb, `${year}年日历.xlsx`);
+}
+
+// 页面加载时初始化
+window.onload = function() {
+  // 设置默认日期为当前日期
+  const today = new Date();
+  const yearInput = document.getElementById('year');
+  yearInput.value = today.getFullYear();
+  
+  // 生成初始日历
+  generateYearCalendar();
+};
+</script>
+</body>
+</html>
